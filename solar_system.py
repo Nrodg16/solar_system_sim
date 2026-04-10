@@ -59,6 +59,12 @@ PLANET_SPECS = [
 ]
 
 MAJOR_MOON_MASS_THRESHOLD_KG = 1.0e20
+OUTER_PLANET_MAJOR_MOONS = {
+    "Jupiter": {"Io", "Europa", "Ganymede", "Callisto"},
+    "Saturn": {"Mimas", "Enceladus", "Tethys", "Dione", "Rhea", "Titan", "Hyperion", "Iapetus"},
+    "Uranus": {"Miranda", "Ariel", "Umbriel", "Titania", "Oberon"},
+    "Neptune": {"Triton", "Proteus", "Nereid"},
+}
 
 
 def circular_orbit_velocity(central_mass: float, orbital_radius: float) -> float:
@@ -102,6 +108,22 @@ def make_moon_color(parent_color: tuple[int, int, int], moon_name: str) -> tuple
     return tuple(max(110, min(255, round(channel * multiplier))) for channel in parent_color)
 
 
+def include_moon_in_simulation(parent_name: str, moon_name: str) -> bool:
+    """Return True if a moon should be included in this reduced catalog.
+
+    Inner-planet moons are kept in full:
+    - Earth: Moon
+    - Mars: Phobos, Deimos
+
+    For the outer planets, we intentionally keep only the most commonly cited
+    major moons so the simulation stays readable and lighter-weight.
+    """
+    if parent_name in {"Earth", "Mars"}:
+        return True
+
+    return moon_name in OUTER_PLANET_MAJOR_MOONS.get(parent_name, set())
+
+
 def load_all_moon_specs(planets_by_name: dict[str, Body]) -> list[MoonSpec]:
     """Build moon specs from the local JPL moon catalog."""
     moon_specs: list[MoonSpec] = []
@@ -109,16 +131,19 @@ def load_all_moon_specs(planets_by_name: dict[str, Body]) -> list[MoonSpec]:
         parent_name = moon_data["parent_name"]
         if parent_name not in planets_by_name:
             continue
+        moon_name = str(moon_data["name"])
+        if not include_moon_in_simulation(str(parent_name), moon_name):
+            continue
 
         parent_color = planets_by_name[parent_name].color
         moon_specs.append(
             MoonSpec(
-                name=str(moon_data["name"]),
+                name=moon_name,
                 parent_name=str(parent_name),
                 mass=float(moon_data["mass_kg"]),
                 radius=float(moon_data["radius_m"]),
                 orbital_radius=float(moon_data["orbital_radius_m"]),
-                color=make_moon_color(parent_color, str(moon_data["name"])),
+                color=make_moon_color(parent_color, moon_name),
                 phase_degrees=float(moon_data["phase_degrees"]),
                 is_retrograde=bool(moon_data["is_retrograde"]),
             )
@@ -288,8 +313,9 @@ class SolarSystemSimulation:
             f"Sim Time: {self.elapsed_days():.1f} days ({self.elapsed_years():.2f} years)",
             f"Physics Step: {self.base_time_step / 3600:.0f} hour(s)",
             f"Speed: {self.speed_label()}",
-            f"System: Sun + 8 planets + {moon_count} known planetary moons",
+            f"System: Sun + 8 planets + {moon_count} selected moons",
             "Mercury and Venus have no known natural moons",
+            "Outer planets currently show major moons only",
             "Controls: SPACE pause | R reset | UP/DOWN speed",
             "Mouse: wheel zoom | left drag pan | Reset View button",
             "Note: rendered sizes and spacing now follow the real relative scale",
